@@ -1,10 +1,12 @@
 const STATUS_COLOURS = {
-  booked: { bg: '#dbeafe', text: '#1e40af' },
-  'in-transit': { bg: '#ffedd5', text: '#9a3412' },
-  'out-for-delivery': { bg: '#f3e8ff', text: '#6b21a8' },
-  delivered: { bg: '#dcfce7', text: '#166534' },
-  cancelled: { bg: '#f3f4f6', text: '#4b5563' },
+  booked: { bg: 'var(--status-booked-bg)', text: 'var(--status-booked-fg)' },
+  'in-transit': { bg: 'var(--status-transit-bg)', text: 'var(--status-transit-fg)' },
+  'out-for-delivery': { bg: 'var(--status-delivery-bg)', text: 'var(--status-delivery-fg)' },
+  delivered: { bg: 'var(--status-delivered-bg)', text: 'var(--status-delivered-fg)' },
+  cancelled: { bg: 'var(--status-cancelled-bg)', text: 'var(--status-cancelled-fg)' },
 };
+
+const STEPS = ['booked', 'in-transit', 'out-for-delivery', 'delivered'];
 
 export default function ParcelCard({
   trackingId,
@@ -16,17 +18,15 @@ export default function ParcelCard({
   onCancel,
 }) {
   const badgeStyle = STATUS_COLOURS[status] || STATUS_COLOURS.cancelled;
+  const activeIdx = STEPS.indexOf(status);
 
   return (
-    <div className="parcel-card">
+    <article className="parcel-card">
       <div className="parcel-top">
         <span className="tracking-id">{trackingId}</span>
         <div className="badges">
           {serviceType === 'express' && <span className="pill express-tag">EXPRESS</span>}
-          <span
-            className="pill"
-            style={{ backgroundColor: badgeStyle.bg, color: badgeStyle.text }}
-          >
+          <span className="pill" style={{ backgroundColor: badgeStyle.bg, color: badgeStyle.text }}>
             {status}
           </span>
         </div>
@@ -47,6 +47,19 @@ export default function ParcelCard({
         </div>
       </div>
 
+      {status === 'cancelled' ? (
+        <div className="tracker-cancelled">Shipment cancelled</div>
+      ) : (
+        <div className="tracker" aria-label="Delivery progress">
+          {STEPS.map((step, idx) => (
+            <div key={step} className={`tracker-step ${idx <= activeIdx ? 'done' : ''}`}>
+              <div className="tracker-bar" />
+              <span>{step.replace(/-/g, ' ')}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
       {status === 'booked' && (
         <div className="parcel-actions">
           <button
@@ -58,6 +71,6 @@ export default function ParcelCard({
           </button>
         </div>
       )}
-    </div>
+    </article>
   );
 }

@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { apiFetch } from '../api';
 import { useAuth } from '../context/AuthContext';
-
-const API_URL = import.meta.env.VITE_API_URL;
+import { useToast } from '../context/ToastContext';
 
 export default function BookParcelPage() {
   const { token } = useAuth();
+  const { showToast } = useToast();
+  const navigate = useNavigate();
+
   const [hubs, setHubs] = useState([]);
   const [originHubId, setOriginHubId] = useState('');
   const [destinationCity, setDestinationCity] = useState('');
@@ -12,139 +16,170 @@ export default function BookParcelPage() {
   const [serviceType, setServiceType] = useState('standard');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [bookedTrackingId, setBookedTrackingId] = useState('');
+  const [bookedParcel, setBookedParcel] = useState(null);
 
   useEffect(() => {
-    fetch(`${API_URL}/hubs`)
-      .then((res) => res.json())
+    apiFetch('/hubs')
       .then((data) => {
-        if (data.success && Array.isArray(data.hubs)) {
-          const operational = data.hubs.filter((h) => h.isOperational);
-          setHubs(operational);
-          if (operational.length > 0) {
-            setOriginHubId(operational[0]._id);
-          }
+        const operational = (data.hubs || []).filter((h) => h.isOperational);
+        setHubs(operational);
+        if (operational.length > 0) {
+          setOriginHubId(operational[0]._id);
         }
       })
-      .catch(() => setError('Unable to load origin hubs.'));
+      .catch(() => setError('Unable to load operational hubs.'));
   }, []);
 
-  // Computed during render (never stored in state)
+  // Computed during render as plain consts (never stored in state)
   const numericWeight = Number(weightKg) || 0;
-  const estimate = Math.round((50 + 20 * numericWeight) * (serviceType === 'express' ? 1.5 : 1));
+  const baseSubtotal = 50 + 20 * numericWeight;
+  const multiplier = serviceType === 'express' ? 1.5 : 1;
+  const estimate = Math.round(baseSubtotal * multiplier);
+  const isValid = Boolean(originHubId && destinationCity.trim() && numericWeight >= 0.1 && numericWeight <= 30);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
-    setBookedTrackingId('');
+    setBookedParcel(null);
     setSubmitting(true);
 
     try {
-      const res = await fetch(`${API_URL}/parcels`, {
+      const data = await apiFetch('/parcels', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
+        token,
+        body: {
           originHubId,
           destinationCity,
           weightKg: Number(weightKg),
           serviceType,
-        }),
+        },
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.message || 'Failed to book parcel');
+      setBookedParcel(data.parcel);
+      setDestinationCity('');
+      showToast(`Booked ${data.parcel.trackingId}`);
+    } catch (err) {
+      if (err.status === 401) {
+        navigate('/');
         return;
       }
-
-      setBookedTrackingId(data.parcel.trackingId);
-      setDestinationCity('');
-    } catch {
-      setError('Network error while booking parcel.');
+      setError(err.message || 'Failed to book parcel');
     } finally {
       setSubmitting(false);
     }
   };
 
-  return (
-    <div className="card" style={{ maxWidth: '560px', margin: '0 auto' }}>
-      <h1 className="page-title" style={{ marginBottom: '1rem' }}>
-        Book a Parcel
-      </h1>
+  const copyTrackingId = async () => {
+    if (!bookedParcel) return;
+    await navigator.clipboard?.writeText(bookedParcel.trackingId);
+    showToast('Tracking ID copied');
+  };
 
-      {error && <div className="alert alert-error">{error}</div>}
-      {bookedTrackingId && (
+  return (
+    <div>
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">Book a Parcel</h1>
+          <p className="page-subtitle">Select an operational origin hub and review live pricing before dispatch.</p>
+        </div>
+      </div>
+
+      <div aria-live="polite">
+        {error && <div className="alert alert-error">{error}</div>}
+      </div>
+
+      {bookedParcel && (
         <div className="alert alert-success">
-          Parcel booked! Tracking ID: <strong>{bookedTrackingId}</strong>
+          <div>
+            Parcel booked! Tracking ID: <strong className="tracking-id">{bookedParcel.trackingId}</strong>
+          </div>
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-outline btn-sm" onClick={copyTrackingId}>
+              Copy ID
+            </button>
+            <Link to="/my-parcels" className="btn btn-primary btn-sm">
+              View My Parcels
+            </Link>
+          </div>
         </div>
       )}
 
-      <form onSubmit={handleSubmit}>
-        <div className="form-group">
-          <label htmlFor="originHub">Origin Hub (Operational Only)</label>
-          <select
-            id="originHub"
-            className="form-control"
-            value={originHubId}
-            onChange={(e) => setOriginHubId(e.target.value)}
-            required
-          >
-            {hubs.map((hub) => (
-              <option key={hub._id} value={hub._id}>
-                {hub.name} — {hub.city} ({hub.pincode})
-              </option>
-            ))}
-          </select>
-        </div>
+      <div className="book-grid">
+        <form className="card" onSubmit={handleSubmit}>
+          <div className="form-group">
+            <label htmlFor="originHub">Origin Hub (Operational Only)</label>
+            <select
+              id="originHub"
+              className="form-control"
+              value={originHubId}
+              onChange={(e) => setOriginHubId(e.target.value)}
+              required
+            >
+              {hubs.map((hub) => (
+                <option key={hub._id} value={hub._id}>
+                  {hub.name} — {hub.city} ({hub.pincode})
+                </option>
+              ))}
+            </select>
+          </div>
 
-        <div className="form-group">
-          <label htmlFor="destinationCity">Destination City</label>
-          <input
-            id="destinationCity"
-            className="form-control"
-            value={destinationCity}
-            onChange={(e) => setDestinationCity(e.target.value)}
-            placeholder="e.g. Mumbai"
-            required
-          />
-        </div>
+          <div className="form-group">
+            <label htmlFor="destinationCity">Destination City</label>
+            <input
+              id="destinationCity"
+              className="form-control"
+              value={destinationCity}
+              onChange={(e) => setDestinationCity(e.target.value)}
+              placeholder="e.g. Mumbai"
+              required
+            />
+          </div>
 
-        <div className="form-group">
-          <label htmlFor="weightKg">Weight (kg, 0.1 – 30)</label>
-          <input
-            id="weightKg"
-            type="number"
-            step="0.1"
-            min="0.1"
-            max="30"
-            className="form-control"
-            value={weightKg}
-            onChange={(e) => setWeightKg(e.target.value)}
-            required
-          />
-        </div>
+          <div className="form-group">
+            <label htmlFor="weightKg">Weight (kg, 0.1 – 30)</label>
+            <input
+              id="weightKg"
+              type="number"
+              step="0.1"
+              min="0.1"
+              max="30"
+              className="form-control"
+              value={weightKg}
+              onChange={(e) => setWeightKg(e.target.value)}
+              required
+            />
+          </div>
 
-        <div className="form-group">
-          <label htmlFor="serviceType">Service Type</label>
-          <select
-            id="serviceType"
-            className="form-control"
-            value={serviceType}
-            onChange={(e) => setServiceType(e.target.value)}
-          >
-            <option value="standard">Standard</option>
-            <option value="express">Express (1.5x)</option>
-          </select>
-        </div>
+          <div className="form-group">
+            <label htmlFor="serviceType">Service Type</label>
+            <select
+              id="serviceType"
+              className="form-control"
+              value={serviceType}
+              onChange={(e) => setServiceType(e.target.value)}
+            >
+              <option value="standard">Standard (1.0x)</option>
+              <option value="express">Express (1.5x)</option>
+            </select>
+          </div>
 
-        <div className="estimate-box">Estimated charge: ₹{estimate}</div>
+          <button type="submit" className="btn btn-primary" disabled={submitting || !isValid}>
+            {submitting ? 'Booking…' : 'Confirm & Book Parcel'}
+          </button>
+        </form>
 
-        <button type="submit" className="btn btn-primary" disabled={submitting}>
-          {submitting ? 'Booking…' : 'Book Parcel'}
-        </button>
-      </form>
+        <aside className="card summary-card">
+          <h2 style={{ fontSize: '1.1rem', fontWeight: 700 }}>Fare Summary</h2>
+          <div className="estimate-box">
+            <div style={{ fontSize: '0.88rem', color: 'var(--color-muted)' }}>
+              Base ₹50 + (₹20 × {numericWeight} kg) = ₹{Math.round(baseSubtotal)}
+            </div>
+            <div style={{ fontSize: '0.88rem', color: 'var(--color-muted)', marginTop: '0.25rem' }}>
+              Service multiplier: ×{multiplier} ({serviceType})
+            </div>
+            <div className="estimate-total">Estimated charge: ₹{estimate}</div>
+          </div>
+        </aside>
+      </div>
     </div>
   );
 }

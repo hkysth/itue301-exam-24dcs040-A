@@ -1,0 +1,57 @@
+:root {
+  --color-navy: #0f2942;
+  --color-navy-hover: #173a5e;
+  --color-amber: #d97706;
+  --color-amber-soft: #fef3c7;
+
+  --color-bg: #f3f5f8;
+  --color-surface: #ffffff;
+  --color-surface-alt: #f8fafc;
+  --color-text: #0f172a;
+  --color-muted: #64748b;
+  --color-border: #e2e8f0;
+
+  --color-danger: #dc2626;
+  --color-danger-hover: #b91c1c;
+  --color-success: #059669;
+
+  --status-booked-bg: #dbeafe;
+  --status-booked-fg: #1e40af;
+  --status-transit-bg: #ffedd5;
+  --status-transit-fg: #9a3412;
+  --status-delivery-bg: #f3e8ff;
+  --status-delivery-fg: #6b21a8;
+  --status-delivered-bg: #dcfce7;
+  --status-delivered-fg: #166534;
+  --status-cancelled-bg: #f1f5f9;
+  --status-cancelled-fg: #475569;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06);
+  --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08);
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #0b1120;
+    --color-surface: #111827;
+    --color-surface-alt: #1e293b;
+    --color-text: #f1f5f9;
+    --color-muted: #94a3b8;
+    --color-border: #334155;
+    --color-amber-soft: #451a03;
+    --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
+    --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
+  }
+}

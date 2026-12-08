@@ -1,13 +1,15 @@
-import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { apiFetch } from '../api';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import ParcelCard from '../components/ParcelCard';
 
-const API_URL = import.meta.env.VITE_API_URL;
 const STATUS_OPTIONS = ['All', 'booked', 'in-transit', 'out-for-delivery', 'delivered', 'cancelled'];
 
 export default function MyParcelsPage() {
   const { token, logout } = useAuth();
+  const { showToast } = useToast();
   const navigate = useNavigate();
 
   const [parcels, setParcels] = useState([]);
@@ -15,68 +17,54 @@ export default function MyParcelsPage() {
   const [error, setError] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
 
-  useEffect(() => {
-    let active = true;
-    const fetchParcels = async () => {
-      setLoading(true);
-      setError('');
-      try {
-        const res = await fetch(`${API_URL}/parcels/my`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (res.status === 401) {
-          logout();
-          navigate('/');
-          return;
-        }
-        if (!res.ok) {
-          throw new Error('Request failed');
-        }
-        const data = await res.json();
-        if (active) {
-          setParcels(data.parcels || []);
-        }
-      } catch {
-        if (active) {
-          setError('Unable to load your parcels. Please try again.');
-        }
-      } finally {
-        if (active) {
-          setLoading(false);
-        }
+  const fetchParcels = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const data = await apiFetch('/parcels/my', { token });
+      setParcels(data.parcels || []);
+    } catch (err) {
+      if (err.status === 401) {
+        logout();
+        navigate('/');
+        return;
       }
-    };
-
-    fetchParcels();
-    return () => {
-      active = false;
-    };
+      setError('Unable to load your parcels. Please try again.');
+    } finally {
+      setLoading(false);
+    }
   }, [token, logout, navigate]);
+
+  useEffect(() => {
+    fetchParcels();
+  }, [fetchParcels]);
 
   const handleCancel = async (trackingId) => {
     const target = parcels.find((p) => p.trackingId === trackingId);
     if (!target) return;
 
     try {
-      const res = await fetch(`${API_URL}/parcels/${target._id}/cancel`, {
+      const data = await apiFetch(`/parcels/${target._id}/cancel`, {
         method: 'PATCH',
-        headers: { Authorization: `Bearer ${token}` },
+        token,
       });
-      if (res.status === 401) {
+      setParcels((prev) => prev.map((p) => (p._id === data.parcel._id ? data.parcel : p)));
+      showToast(`Cancelled ${trackingId}`);
+    } catch (err) {
+      if (err.status === 401) {
         logout();
         navigate('/');
         return;
       }
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.message || 'Unable to cancel parcel.');
-        return;
-      }
-      setParcels((prev) => prev.map((p) => (p._id === data.parcel._id ? data.parcel : p)));
-    } catch {
-      setError('Unable to cancel parcel.');
+      showToast(err.message || 'Unable to cancel parcel', 'error');
     }
   };
+
+  // Derived summary counts & filtered list computed at render time
+  const totalCount = parcels.length;
+  const bookedCount = parcels.filter((p) => p.status === 'booked').length;
+  const transitCount = parcels.filter((p) => p.status === 'in-transit').length;
+  const deliveredCount = parcels.filter((p) => p.status === 'delivered').length;
 
   const visibleParcels =
     statusFilter === 'All' ? parcels : parcels.filter((p) => p.status === statusFilter);
@@ -84,10 +72,14 @@ export default function MyParcelsPage() {
   return (
     <div>
       <div className="page-header">
-        <h1 className="page-title">My Parcels</h1>
+        <div>
+          <h1 className="page-title">My Parcels</h1>
+          <p className="page-subtitle">Track active shipments or cancel bookings prior to dispatch.</p>
+        </div>
+
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           <label htmlFor="statusFilter" style={{ fontSize: '0.9rem', fontWeight: 600 }}>
-            Filter by Status:
+            Status:
           </label>
           <select
             id="statusFilter"
@@ -105,27 +97,59 @@ export default function MyParcelsPage() {
         </div>
       </div>
 
-      {loading && <p>Loading parcels…</p>}
-      {error && <div className="alert alert-error">{error}</div>}
+      <div className="chips">
+        <span className="chip">Total: {totalCount}</span>
+        <span className="chip">Booked: {bookedCount}</span>
+        <span className="chip">In Transit: {transitCount}</span>
+        <span className="chip">Delivered: {deliveredCount}</span>
+      </div>
 
-      {!loading && !error && visibleParcels.length === 0 && (
-        <div className="card">No parcels found for the selected filter.</div>
+      <div aria-live="polite">
+        {error && (
+          <div className="alert alert-error">
+            <span>{error}</span>
+            <button type="button" className="btn btn-outline btn-sm" onClick={fetchParcels}>
+              Retry
+            </button>
+          </div>
+        )}
+      </div>
+
+      {loading && (
+        <div className="parcel-grid" aria-busy="true" aria-label="Loading parcels">
+          <div className="skeleton" />
+          <div className="skeleton" />
+          <div className="skeleton" />
+        </div>
       )}
 
-      <div className="parcel-grid">
-        {visibleParcels.map((parcel) => (
-          <ParcelCard
-            key={parcel._id}
-            trackingId={parcel.trackingId}
-            destinationCity={parcel.destinationCity}
-            weightKg={parcel.weightKg}
-            serviceType={parcel.serviceType}
-            status={parcel.status}
-            charge={parcel.charge}
-            onCancel={handleCancel}
-          />
-        ))}
-      </div>
+      {!loading && !error && visibleParcels.length === 0 && (
+        <div className="card" style={{ textAlign: 'center' }}>
+          <p style={{ marginBottom: '1rem', color: 'var(--color-muted)' }}>
+            No parcels found for the selected filter.
+          </p>
+          <Link to="/book" className="btn btn-primary">
+            Book a parcel
+          </Link>
+        </div>
+      )}
+
+      {!loading && !error && visibleParcels.length > 0 && (
+        <div className="parcel-grid">
+          {visibleParcels.map((parcel) => (
+            <ParcelCard
+              key={parcel._id}
+              trackingId={parcel.trackingId}
+              destinationCity={parcel.destinationCity}
+              weightKg={parcel.weightKg}
+              serviceType={parcel.serviceType}
+              status={parcel.status}
+              charge={parcel.charge}
+              onCancel={handleCancel}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
