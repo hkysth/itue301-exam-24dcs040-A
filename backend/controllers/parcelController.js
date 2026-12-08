@@ -71,6 +71,7 @@ exports.getAllParcels = async (req, res, next) => {
   try {
     const parcels = await Parcel.find()
       .sort({ createdAt: -1 })
+      .populate('customerId', 'name email')
       .populate('originHubId', 'name city');
 
     res.status(200).json({ success: true, parcels });

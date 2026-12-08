@@ -2,11 +2,18 @@ const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const Customer = require('../models/Customer');
 
-const sanitizeCustomer = (doc) => {
-  const obj = doc.toObject ? doc.toObject() : { ...doc };
-  delete obj.password;
-  return obj;
+const PORTAL_LABELS = {
+  customer: 'Customer',
+  agent: 'Agent',
+  admin: 'Admin',
 };
+
+const formatCustomer = (doc) => ({
+  id: doc._id,
+  name: doc.name,
+  email: doc.email,
+  role: doc.role,
+});
 
 exports.register = async (req, res, next) => {
   try {
@@ -32,7 +39,7 @@ exports.register = async (req, res, next) => {
 
     res.status(201).json({
       success: true,
-      customer: sanitizeCustomer(customer),
+      customer: formatCustomer(customer),
     });
   } catch (err) {
     next(err);
@@ -41,7 +48,7 @@ exports.register = async (req, res, next) => {
 
 exports.login = async (req, res, next) => {
   try {
-    const { email, password } = req.body;
+    const { email, password, portal } = req.body;
     if (!email || !password) {
       return res.status(401).json({ success: false, message: 'Invalid email or password' });
     }
@@ -56,6 +63,14 @@ exports.login = async (req, res, next) => {
       return res.status(401).json({ success: false, message: 'Invalid email or password' });
     }
 
+    // Enforce portal role when the UI sends a portal tab
+    if (portal && PORTAL_LABELS[portal] && customer.role !== portal) {
+      return res.status(403).json({
+        success: false,
+        message: `This account cannot sign in through the ${PORTAL_LABELS[portal]} portal`,
+      });
+    }
+
     const token = jwt.sign(
       { id: customer._id, role: customer.role },
       process.env.JWT_SECRET,
@@ -65,7 +80,7 @@ exports.login = async (req, res, next) => {
     res.status(200).json({
       success: true,
       token,
-      customer: sanitizeCustomer(customer),
+      customer: formatCustomer(customer),
     });
   } catch (err) {
     next(err);

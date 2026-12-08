@@ -20,6 +20,25 @@ exports.getHubs = async (req, res, next) => {
   }
 };
 
+exports.createHub = async (req, res, next) => {
+  try {
+    const { name, city, pincode, isOperational } = req.body;
+    const hub = await Hub.create({
+      name,
+      city,
+      pincode,
+      isOperational: isOperational !== undefined ? Boolean(isOperational) : true,
+    });
+
+    // Invalidate hubs cache so newly created hub appears on next GET /hubs
+    cache.del(HUBS_CACHE_KEY);
+
+    return res.status(201).json({ success: true, hub });
+  } catch (err) {
+    next(err);
+  }
+};
+
 exports.toggleHubOperational = async (req, res, next) => {
   try {
     const hub = await Hub.findById(req.params.id);
